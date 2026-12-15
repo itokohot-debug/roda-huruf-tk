@@ -1,0 +1,26 @@
+{
+  "id": "./",
+  "name": "Ayo Baca Kei",
+  "short_name": "Ayo Baca Kei",
+  "lang": "id",
+  "description": "Roda huruf dan latihan membaca anak TK tanpa suara.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f8f5ff",
+  "theme_color": "#392273",
+  "icons": [
+    {
+      "src": "./kei-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./kei-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
