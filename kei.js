@@ -48,6 +48,7 @@ const makeStory=(t,lines,q)=>{
 };
 function render(){
  const d=decks[n];
+ if(mode==='kata')window.dispatchEvent(new CustomEvent('kei:word',{detail:busy||d.last===null?'':d.last.replace('|','')}));
  choices.forEach((b,i)=>{b.setAttribute('aria-pressed',String(i===n));b.setAttribute('aria-disabled',String(busy));});
  spin.setAttribute('aria-disabled',String(busy));
  finish.disabled=busy||!drawn||marks[mode]===true;
