@@ -13,6 +13,7 @@
     try{window.localStorage.setItem(key,input.checked?'1':'0');}catch{}
   }
   restore(auto,prefKey.mic);restore(sound,prefKey.sound);
+  const dismiss=$('mic-result-dismiss');
   const Recognizer=window.SpeechRecognition || window.webkitSpeechRecognition;
   const available=window.isSecureContext && typeof Recognizer==='function';
   const name={
@@ -64,14 +65,15 @@
       if(active&&i===line)e.setAttribute('aria-current','true');else e.removeAttribute('aria-current');
     });
   }
-  function popup(matched){
+  function popup(matched,unclear=false){
     if(typeof result.showModal!=='function'||result.open)return;
     const next=matched&&line+1<lines.length;
     action=next?'next':matched?'close':'retry';
     result.dataset.state=matched?'match':'retry';
-    title.textContent=matched?'Cocok!':'Ayo coba lagi';badge.textContent=matched?'★':'↻';
-    copy.textContent=next?'Bagus, Kei! Baca baris berikutnya.':matched?'Bagus, Kei! Kamu dapat bintang.':'Belum cocok. Baca lagi pelan-pelan.';
-    close.textContent=next?'Baca baris berikutnya':matched?'Lanjut':'Coba lagi';
+    title.textContent=matched?'Cocok!':unclear?'Belum terdengar jelas':'Ayo coba lagi';badge.textContent=matched?'★':'↻';
+    copy.textContent=next?'Bagus, Kei! Baca baris berikutnya.':matched?'Bagus, Kei! Kamu dapat bintang.':unclear?'Coba baca kartu ini lagi saat mikrofon siap.':'Belum cocok. Baca lagi pelan-pelan.';
+    close.textContent=next?'Baca baris berikutnya':matched?'Lanjut':'Ulangi bacaan';
+    if(dismiss)dismiss.hidden=matched;
     result.showModal();
   }
   function done(s,text,kind='note',abort=false){
@@ -82,6 +84,7 @@
     sync();
     if(kind==='match'){chime();popup(true);}
     if(kind==='retry')popup(false);
+    if(kind==='unclear')popup(false,true);
   }
   function listen(){
     if(!available||!auto.checked||!lines[line]||session)return;
@@ -90,26 +93,53 @@
     try{
       rec=new Recognizer();rec.lang='id-ID';
       if('processLocally' in rec)rec.processLocally=false;
-      rec.maxAlternatives=1;rec.continuous=false;rec.interimResults=false;
+      rec.maxAlternatives=3;rec.continuous=false;rec.interimResults=false;
     } catch {write('Mikrofon belum tersedia. Kei tetap bisa latihan.');return;}
-    const s={rec,target:lines[line],timer:null,didStart:false};session=s;sync();
+    const s={rec,target:lines[line],timer:null};session=s;sync();
+    const longRead=mode==='cerita'||mode==='kalimat';
+    const unclear=()=>done(s,'Belum terdengar jelas. Bacaan ini bisa diulang.','unclear',true);
+    const wait=(fn,ms)=>{window.clearTimeout(s.timer);s.timer=window.setTimeout(fn,ms);};
+    let audioReady=false;
+    const readyToRead=()=>{
+      if(session!==s||audioReady)return;
+      audioReady=true;
+      wait(unclear,longRead?23000:17000);
+      write(mode==='cerita'?'🎙️ Siap. Baca baris yang disorot, Kei.':'🎙️ Siap. Ayo baca, Kei!');
+    };
     write('Menyiapkan mikrofon…');
-    const timeout=()=>done(s,'Belum terdengar jelas. Tekan SPIN untuk mencoba lagi.','note',true);
-    s.timer=window.setTimeout(timeout,35000);
+    wait(()=>done(s,'Mikrofon belum siap. Cek izin mikrofon atau koneksi internet.','note',true),35000);
     rec.onstart=()=>{
       if(session!==s)return;
-      s.didStart=true;window.clearTimeout(s.timer);s.timer=window.setTimeout(timeout,mode==='cerita'||mode==='kalimat'?13000:9000);
-      write(mode==='cerita'?'🎙️ Baca baris yang disorot, Kei.':'🎙️ Sedang mendengarkan. Ayo baca, Kei!');
+      // Some browser versions signal service start before they can hear audio.
+      if(!audioReady)wait(readyToRead,1000);
+    };
+    rec.onaudiostart=readyToRead;
+    rec.onspeechstart=()=>{
+      if(session!==s)return;
+      readyToRead();
+      wait(unclear,longRead?22000:14000);
+      write('🎙️ Sedang mendengarkan…');
     };
     rec.onresult=e=>{
-      const top=e.results[e.resultIndex]?.[0], said=normalize(top?.transcript);
-      if(matches(said,s.target))done(s,'✓ Cocok! Bagus, Kei.','match',true);
-      else if(!said||!(top?.confidence>=.6))done(s,'Belum terdengar jelas. Coba baca pelan-pelan.','note',true);
+      const alternatives=e.results[e.resultIndex];
+      const top=alternatives?.[0], said=normalize(top?.transcript);
+      const nearMatch=top?.confidence>=.55&&top.confidence<.8&&[1,2].some(i=>{
+        const alt=alternatives?.[i];
+        return alt?.confidence>=.65&&alt.confidence>=top.confidence-.1&&matches(alt.transcript,s.target);
+      });
+      if(matches(said,s.target)||nearMatch)done(s,'✓ Cocok! Bagus, Kei.','match',true);
+      else if(!said||!(top?.confidence>=.65))unclear();
       else done(s,'↻ Belum cocok. Ayo coba lagi.','retry',true);
     };
-    rec.onnomatch=()=>done(s,'Belum terdengar jelas. Coba baca pelan-pelan.','note',true);
-    rec.onend=()=>done(s,'Belum terdengar jelas. Tekan SPIN untuk mencoba lagi.');
-    rec.onerror=e=>done(s,e.error==='not-allowed'||e.error==='service-not-allowed'?'Mikrofon belum diizinkan. Kei tetap bisa latihan tanpa suara.':e.error==='network'?'Layanan suara belum terhubung. Cek internet, ya.':e.error==='no-speech'?'Belum terdengar jelas. Coba baca pelan-pelan.':'Mikrofon belum bisa dipakai. Kei tetap bisa latihan.','note',true);
+    rec.onnomatch=unclear;
+    rec.onend=unclear;
+    rec.onerror=e=>{
+      if(e.error==='no-speech'){unclear();return;}
+      const message=e.error==='not-allowed'||e.error==='service-not-allowed'?'Mikrofon belum diizinkan. Kei tetap bisa latihan tanpa suara.':
+        e.error==='audio-capture'?'Mikrofon tidak terbaca. Pilih mikrofon yang aktif di pengaturan browser.':
+        e.error==='network'?'Layanan suara belum terhubung. Cek internet, ya.':'Mikrofon belum bisa dipakai. Kei tetap bisa latihan.';
+      done(s,message,'note',true);
+    };
     try{rec.start();}catch{done(s,'Mikrofon belum bisa dimulai. Kei tetap bisa latihan.','note',true);}
   }
   function ready(){
@@ -122,6 +152,7 @@
     if(task==='next')line++;
     sync();listen();
   });
+  if(dismiss)dismiss.addEventListener('click',()=>result.close());
   result.addEventListener('close',()=>{if(!spin.disabled)spin.focus();});
   window.addEventListener('kei:spin-read',event=>{lines=event.detail.lines;line=0;write(ready());sync();listen();});
   window.addEventListener('kei:reset-card',()=>{lines=[];line=0;if(session)done(session,ready(),'note',true);else write(ready());sync();});
@@ -144,3 +175,4 @@
   });
   box.hidden=!available;status.hidden=false;write(ready());sync();
 })();
+
