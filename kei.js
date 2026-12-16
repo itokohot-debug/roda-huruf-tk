@@ -75,6 +75,12 @@ function draw(d){
 choices.forEach((b,i)=>b.addEventListener('click',()=>{if(!busy){n=i;render();}}));
 spin.addEventListener('click',()=>{
  if(busy)return;
+ if(mode==='kata'){
+   draw(decks[n]);drawn=true;render();
+   card.classList.remove('autopop');void card.offsetWidth;card.classList.add('autopop');
+   window.dispatchEvent(new CustomEvent('kei:spin-word'));
+   return;
+ }
  busy=true;render();
  if(wheel&&!reduce.matches){turn+=1080+Math.floor(360*Math.random());wheel.style.transform='rotate('+turn+'deg)';}
  window.setTimeout(()=>{draw(decks[n]);busy=false;drawn=true;render();},reduce.matches?25:wheel?1550:620);

@@ -2,7 +2,9 @@
   'use strict';
   if (document.body.dataset.mode !== 'kata') return;
   const box = document.getElementById('mic-practice');
-  const button = document.getElementById('mic-check');
+  const auto = document.getElementById('mic-auto');
+  const stop = document.getElementById('mic-stop');
+  const spin = document.getElementById('spin');
   const status = document.getElementById('mic-status');
   const lang = 'id-ID';
   const recognizer = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -11,17 +13,17 @@
   const message = (text, state = 'note') => { status.textContent = text; status.dataset.state = state; };
   const normal = text => String(text ?? '').normalize('NFC').toLocaleLowerCase('id-ID').trim().replace(/[.!?,…]+$/u, '').trim();
   function update() {
-    button.disabled = !available || !word || !!current;
+    stop.hidden = !current;
+    spin.disabled = !!current;
   }
-  const readyText = () => word ? 'Ketuk Cek bacaan online, lalu baca katanya dengan utuh.' : 'Tekan SPIN KATA dulu untuk mengambil kartu.';
+  const readyText = () => auto.checked ? 'Tekan SPIN KATA untuk memilih kata dan mulai mendengarkan.' : 'Mikrofon otomatis mati. Kei bisa tetap baca tanpa mikrofon.';
   const result = document.getElementById('mic-result');
   const resultTitle = document.getElementById('mic-result-title');
   const resultText = document.getElementById('mic-result-text');
   const resultIcon = document.getElementById('mic-result-icon');
   const resultClose = document.getElementById('mic-result-close');
   result.addEventListener('close', () => {
-    const target = result.dataset.state === 'match' ? document.getElementById('spin') : button;
-    if (!target.disabled) target.focus();
+    spin.focus();
   });
   function showResult(state) {
     if ((state !== 'match' && state !== 'retry') || typeof result.showModal !== 'function' || result.open) return;
@@ -30,7 +32,7 @@
     resultIcon.textContent = matched ? '✓' : '↻';
     resultTitle.textContent = matched ? 'Cocok!' : 'Ayo coba lagi';
     resultText.textContent = matched ? 'Bagus, Kei! Siap baca kata berikutnya?' : 'Belum cocok. Baca katanya sekali lagi, pelan-pelan.';
-    resultClose.textContent = matched ? 'Lanjut' : 'Oke';
+    resultClose.textContent = matched || !auto.checked ? 'Lanjut' : 'Coba lagi';
     result.showModal();
   }
   const finish = (session, text, state, abort = false) => {
@@ -53,8 +55,8 @@
   window.addEventListener('pagehide', () => {
     if (current) finish(current, readyText(), 'note', true);
   });
-  button.addEventListener('click', () => {
-    if (button.disabled || !word || current || !available) return;
+  function listen() {
+    if (!auto.checked || !word || current || !available) return;
     let rec;
     try {
       rec = new recognizer();
@@ -87,10 +89,26 @@
         'Pengecekan suara belum bisa dipakai. Kei tetap bisa latihan SPIN.';
       finish(session, text, 'note', true);
     };
-    session.timer = window.setTimeout(() => finish(session, 'Belum terdengar jelas. Ketuk Cek bacaan online untuk mencoba lagi.', 'note', true), 9000);
+    session.timer = window.setTimeout(() => finish(session, 'Belum terdengar jelas. Tekan SPIN untuk mencoba kata berikutnya.', 'note', true), 9000);
     try { rec.start(); } catch { finish(session, 'Mikrofon belum bisa dimulai. Kei tetap bisa latihan SPIN.', 'note', true); }
+  }
+  window.addEventListener('kei:spin-word', listen);
+  stop.addEventListener('click', () => {
+    if (current) finish(current, 'Mikrofon dihentikan.', 'note', true);
+    spin.focus();
   });
-  box.hidden = false;
+  auto.addEventListener('change', () => {
+    if (current && !auto.checked) finish(current, readyText(), 'note', true);
+    else message(readyText());
+  });
+  result.querySelector('form').addEventListener('submit', event => {
+    if (result.dataset.state !== 'retry' || !auto.checked) return;
+    event.preventDefault();
+    result.close();
+    listen();
+  });
+  box.hidden = !available;
+  status.hidden = false;
   message(available ? readyText() : 'Browser ini tidak mendukung cek suara. Coba di Chrome atau lanjutkan latihan tanpa mikrofon.');
   update();
 })();
