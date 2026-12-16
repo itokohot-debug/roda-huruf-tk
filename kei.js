@@ -44,11 +44,10 @@ const elt=(tag,text,klass)=>{const e=document.createElement(tag);if(text!==undef
 const makeStory=(t,lines,q)=>{
  const title=elt('h2',t), details=elt('details');
  details.append(elt('summary','Ayo cerita kembali'),elt('p',q));
- card.replaceChildren(title,...lines.map(s=>elt('p',s)),details);
+ card.replaceChildren(title,...lines.map(s=>elt('p',s,'story-line')),details);
 };
 function render(){
  const d=decks[n];
- if(mode==='kata')window.dispatchEvent(new CustomEvent('kei:word',{detail:busy||d.last===null?'':d.last.replace('|','')}));
  choices.forEach((b,i)=>{b.setAttribute('aria-pressed',String(i===n));b.setAttribute('aria-disabled',String(busy));});
  spin.setAttribute('aria-disabled',String(busy));
  finish.disabled=busy||!drawn||marks[mode]===true;
@@ -72,18 +71,15 @@ function draw(d){
  }
  d.last=d.pool.pop();d.count++;
 }
-choices.forEach((b,i)=>b.addEventListener('click',()=>{if(!busy){n=i;render();}}));
+choices.forEach((b,i)=>b.addEventListener('click',()=>{if(!busy){n=i;render();window.dispatchEvent(new CustomEvent('kei:reset-card'));}}));
 spin.addEventListener('click',()=>{
  if(busy)return;
- if(mode==='kata'){
-   draw(decks[n]);drawn=true;render();
-   card.classList.remove('autopop');void card.offsetWidth;card.classList.add('autopop');
-   window.dispatchEvent(new CustomEvent('kei:spin-word'));
-   return;
- }
- busy=true;render();
- if(wheel&&!reduce.matches){turn+=1080+Math.floor(360*Math.random());wheel.style.transform='rotate('+turn+'deg)';}
- window.setTimeout(()=>{draw(decks[n]);busy=false;drawn=true;render();},reduce.matches?25:wheel?1550:620);
+ draw(decks[n]);drawn=true;render();
+ if(wheel&&!reduce.matches){turn+=720+Math.floor(360*Math.random());wheel.style.transform='rotate('+turn+'deg)';}
+ card.classList.remove('autopop');void card.offsetWidth;card.classList.add('autopop');
+ const entry=decks[n].last;
+ const lines=mode==='cerita' ? entry[1] : [entry.replace('|','')];
+ window.dispatchEvent(new CustomEvent('kei:spin-read',{detail:{lines}}));
 });
 finish.addEventListener('click',()=>{marks[mode]=true;try{localStorage.setItem(storeKey,JSON.stringify(marks));note.textContent='✓ Latihan dicatat di browser ini.';}catch{note.textContent='✓ Selesai untuk sesi ini. Browser tidak mengizinkan penyimpanan.';}render();});
 render();
