@@ -14,6 +14,25 @@
     button.disabled = !available || !word || !!current;
   }
   const readyText = () => word ? 'Ketuk Cek bacaan online, lalu baca katanya dengan utuh.' : 'Tekan SPIN KATA dulu untuk mengambil kartu.';
+  const result = document.getElementById('mic-result');
+  const resultTitle = document.getElementById('mic-result-title');
+  const resultText = document.getElementById('mic-result-text');
+  const resultIcon = document.getElementById('mic-result-icon');
+  const resultClose = document.getElementById('mic-result-close');
+  result.addEventListener('close', () => {
+    const target = result.dataset.state === 'match' ? document.getElementById('spin') : button;
+    if (!target.disabled) target.focus();
+  });
+  function showResult(state) {
+    if ((state !== 'match' && state !== 'retry') || typeof result.showModal !== 'function' || result.open) return;
+    const matched = state === 'match';
+    result.dataset.state = state;
+    resultIcon.textContent = matched ? '✓' : '↻';
+    resultTitle.textContent = matched ? 'Cocok!' : 'Ayo coba lagi';
+    resultText.textContent = matched ? 'Bagus, Kei! Siap baca kata berikutnya?' : 'Belum cocok. Baca katanya sekali lagi, pelan-pelan.';
+    resultClose.textContent = matched ? 'Lanjut' : 'Oke';
+    result.showModal();
+  }
   const finish = (session, text, state, abort = false) => {
     if (current !== session) return;
     current = null;
@@ -21,6 +40,7 @@
     if (abort) { try { session.rec.abort(); } catch {} }
     message(text, state);
     update();
+    showResult(state);
   };
   window.addEventListener('kei:word', ev => {
     const next = ev.detail;
