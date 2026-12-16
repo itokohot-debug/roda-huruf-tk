@@ -5,6 +5,14 @@
   const $ = id => document.getElementById(id);
   const box=$('mic-practice'), auto=$('mic-auto'), sound=$('win-sound'), stop=$('mic-stop'), spin=$('spin'), status=$('mic-status');
   const result=$('mic-result'), title=$('mic-result-title'), copy=$('mic-result-text'), badge=$('mic-result-icon'), close=$('mic-result-close');
+  const prefKey={mic:'ayo-baca-kei:mic-auto:v1',sound:'ayo-baca-kei:win-sound:v1'};
+  function restore(input,key){
+    try{input.checked=window.localStorage.getItem(key)!=='0';}catch{}
+  }
+  function remember(input,key){
+    try{window.localStorage.setItem(key,input.checked?'1':'0');}catch{}
+  }
+  restore(auto,prefKey.mic);restore(sound,prefKey.sound);
   const Recognizer=window.SpeechRecognition || window.webkitSpeechRecognition;
   const available=window.isSecureContext && typeof Recognizer==='function';
   const name={
@@ -119,6 +127,20 @@
   window.addEventListener('kei:reset-card',()=>{lines=[];line=0;if(session)done(session,ready(),'note',true);else write(ready());sync();});
   window.addEventListener('pagehide',()=>{if(session)done(session,'Mikrofon dihentikan.','note',true);});
   stop.addEventListener('click',()=>{if(session)done(session,'Mikrofon dihentikan.','note',true);spin.focus();});
-  auto.addEventListener('change',()=>{if(!auto.checked&&session)done(session,ready(),'note',true);else write(ready());sync();});
+  function reflectMic(){
+    if(!auto.checked&&session)done(session,ready(),'note',true);else write(ready());
+    sync();
+  }
+  auto.addEventListener('change',()=>{remember(auto,prefKey.mic);reflectMic();});
+  sound.addEventListener('change',()=>remember(sound,prefKey.sound));
+  function refreshPrefs(){
+    const wasEnabled=auto.checked;
+    restore(auto,prefKey.mic);restore(sound,prefKey.sound);
+    if(auto.checked!==wasEnabled)reflectMic();
+  }
+  window.addEventListener('pageshow',refreshPrefs);
+  window.addEventListener('storage',e=>{
+    if(e.key===null||e.key===prefKey.mic||e.key===prefKey.sound)refreshPrefs();
+  });
   box.hidden=!available;status.hidden=false;write(ready());sync();
 })();
