@@ -70,8 +70,8 @@
     const next=matched&&line+1<lines.length;
     action=next?'next':matched?'close':'retry';
     result.dataset.state=matched?'match':'retry';
-    title.textContent=matched?'Cocok!':unclear?'Belum terdengar jelas':'Ayo coba lagi';badge.textContent=matched?'★':'↻';
-    copy.textContent=next?'Bagus, Kei! Baca baris berikutnya.':matched?'Bagus, Kei! Kamu dapat bintang.':unclear?'Coba baca kartu ini lagi saat mikrofon siap.':'Belum cocok. Baca lagi pelan-pelan.';
+    title.textContent=matched?'Cocok!':unclear?'Belum terdengar jelas':'Belum bisa dicocokkan';badge.textContent=matched?'★':'↻';
+    copy.textContent=next?'Bagus, Kei! Baca baris berikutnya.':matched?'Bagus, Kei! Kamu dapat bintang.':unclear?'Coba baca kartu ini lagi saat mikrofon siap.':'Pengenal suara belum memastikan bacaanmu. Yuk, coba kartu ini lagi.';
     close.textContent=next?'Baca baris berikutnya':matched?'Lanjut':'Ulangi bacaan';
     if(dismiss)dismiss.hidden=matched;
     result.showModal();
@@ -93,7 +93,7 @@
     try{
       rec=new Recognizer();rec.lang='id-ID';
       if('processLocally' in rec)rec.processLocally=false;
-      rec.maxAlternatives=3;rec.continuous=false;rec.interimResults=false;
+      rec.maxAlternatives=5;rec.continuous=false;rec.interimResults=false;
     } catch {write('Mikrofon belum tersedia. Kei tetap bisa latihan.');return;}
     const s={rec,target:lines[line],timer:null};session=s;sync();
     const longRead=mode==='cerita'||mode==='kalimat';
@@ -121,15 +121,15 @@
       write('🎙️ Sedang mendengarkan…');
     };
     rec.onresult=e=>{
+      if(session!==s)return;
       const alternatives=e.results[e.resultIndex];
-      const top=alternatives?.[0], said=normalize(top?.transcript);
-      const nearMatch=top?.confidence>=.55&&top.confidence<.8&&[1,2].some(i=>{
-        const alt=alternatives?.[i];
-        return alt?.confidence>=.65&&alt.confidence>=top.confidence-.1&&matches(alt.transcript,s.target);
-      });
-      if(matches(said,s.target)||nearMatch)done(s,'✓ Cocok! Bagus, Kei.','match',true);
-      else if(!said||!(top?.confidence>=.65))unclear();
-      else done(s,'↻ Belum cocok. Ayo coba lagi.','retry',true);
+      if(!alternatives||!alternatives.isFinal)return;
+      // Browser confidence is not a grade. An exact alternative can be right
+      // even when a different spelling is the browser's first suggestion.
+      const heard=Array.from(alternatives,alt=>normalize(alt?.transcript)).filter(Boolean);
+      if(heard.some(text=>matches(text,s.target)))done(s,'✓ Cocok! Bagus, Kei.','match',true);
+      else if(!heard.length)unclear();
+      else done(s,'↻ Suara terbaca, tapi belum bisa dicocokkan. Coba lagi di kartu yang sama.','retry',true);
     };
     rec.onnomatch=unclear;
     rec.onend=unclear;
