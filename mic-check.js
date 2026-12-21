@@ -74,21 +74,22 @@
     }catch{}
   }
   function sync(){
-    stop.hidden=!session;spin.disabled=!!session;
-    retry.hidden=!(retryable&&!session&&available&&auto.checked&&lines[line]);
+    stop.hidden=!(session?.audioReady&&!session.finishing);spin.disabled=!!session;
+    if(retry)retry.hidden=!(retryable&&!session&&available&&auto.checked&&lines[line]);
     const active=auto.checked&&available&&lines[line];
     document.querySelectorAll('.story-line').forEach((e,i)=>{
       e.classList.toggle('is-done',auto.checked&&i<line);
       if(active&&i===line)e.setAttribute('aria-current','true');else e.removeAttribute('aria-current');
     });
   }
-  function popup(matched){
+  function popup(kind, detail){
     if(typeof result.showModal!=='function'||result.open)return;
-    const next=matched&&line+1<lines.length;
+    const matched=kind==='match', next=matched&&line+1<lines.length;
     action=next?'next':matched?'close':'retry';
     result.dataset.state=matched?'match':'retry';
-    title.textContent=matched?'Cocok!':'Belum bisa dicocokkan';badge.textContent=matched?'★':'↻';
-    copy.textContent=next?'Bagus, Kei! Baca baris berikutnya.':matched?'Bagus, Kei! Kamu dapat bintang.':'Pengenal suara belum memastikan bacaanmu. '+cue[mode];
+    title.textContent=matched?'Cocok!':kind==='retry'?'Belum cocok':kind==='unclear'?'Suara belum tertangkap':'Mikrofon belum siap';
+    badge.textContent=matched?'★':kind==='retry'?'↻':'🎙️';
+    copy.textContent=next?'Bagus, Kei! Baca baris berikutnya.':matched?'Bagus, Kei! Kamu dapat bintang.':detail;
     close.textContent=next?'Baca baris berikutnya':matched?'Lanjut':'Ulangi bacaan';
     if(dismiss)dismiss.hidden=matched;
     result.showModal();
@@ -100,8 +101,8 @@
     retryable=['unclear','retry','problem'].includes(kind);
     write(text,kind==='problem'?'note':kind);
     sync();
-    if(kind==='match'){chime();popup(true);}
-    if(kind==='retry')popup(false);
+    if(kind==='match')chime();
+    if(kind!=='note')popup(kind,text);
   }
   function listen(){
     if(!available||!auto.checked||!lines[line]||session)return;
@@ -112,31 +113,38 @@
       rec=new Recognizer();rec.lang='id-ID';
       if('processLocally' in rec)rec.processLocally=false;
       rec.maxAlternatives=5;rec.continuous=false;rec.interimResults=false;
-    } catch {retryable=true;write('Mikrofon belum bisa dimulai. Coba lagi atau teruskan tanpa suara.');sync();return;}
-    const s={rec,target:lines[line],timer:null};session=s;sync();
+    } catch {const message='Coba mulai lagi atau teruskan latihan tanpa suara.';retryable=true;write(message);sync();popup('problem',message);return;}
+    const s={rec,target:lines[line],timer:null,audioReady:false,finishing:false,finish:null};session=s;sync();
     const longRead=mode==='cerita'||mode==='kalimat';
-    const unclear=()=>done(s,audioReady?'Belum ada ucapan yang bisa dicocokkan. '+cue[mode]:'Mikrofon belum mengonfirmasi siap. Cek izin mikrofon dan internet, lalu coba lagi.','unclear',true);
+    const unclear=()=>done(s,s.audioReady?'Browser belum menangkap ucapan yang bisa dinilai. '+cue[mode]:'Cek izin mikrofon dan koneksi internet, lalu coba lagi.',s.audioReady?'unclear':'problem',true);
     const wait=(fn,ms)=>{window.clearTimeout(s.timer);s.timer=window.setTimeout(fn,ms);};
-    let audioReady=false;
+    s.finish=()=>{
+      if(session!==s||!s.audioReady||s.finishing)return;
+      s.finishing=true;
+      write('Sedang memeriksa bacaan…');sync();
+      wait(unclear,7000);
+      try{rec.stop();}catch{unclear();}
+    };
     const readyToRead=()=>{
-      if(session!==s||audioReady)return;
-      audioReady=true;
-      wait(unclear,longRead?23000:17000);
+      if(session!==s||s.audioReady)return;
+      s.audioReady=true;
+      sync();
+      wait(s.finish,longRead?23000:17000);
       write('🎙️ Siap. '+cue[mode]);
     };
     write('Menyiapkan mikrofon…');
     wait(()=>done(s,'Mikrofon belum siap. Cek izin mikrofon atau koneksi internet.','problem',true),35000);
     const reportsAudioStart='onaudiostart' in rec;
     rec.onstart=()=>{
-      if(session!==s||audioReady)return;
+      if(session!==s||s.audioReady)return;
       if(!reportsAudioStart)wait(readyToRead,1200);
     };
     rec.onaudiostart=readyToRead;
     rec.onsoundstart=readyToRead;
     rec.onspeechstart=()=>{
-      if(session!==s)return;
+      if(session!==s||s.finishing)return;
       readyToRead();
-      wait(unclear,longRead?22000:14000);
+      wait(s.finish,longRead?22000:14000);
       write('🎙️ Sedang mendengarkan…');
     };
     rec.onresult=e=>{
@@ -148,10 +156,10 @@
       const heard=Array.from(alternatives,alt=>normalize(alt?.transcript)).filter(Boolean);
       if(heard.some(text=>matches(text,s.target)))done(s,'✓ Cocok! Bagus, Kei.','match',true);
       else if(!heard.length)unclear();
-      else done(s,'↻ Suara terbaca, tapi belum bisa dicocokkan. Coba lagi di kartu yang sama.','retry',true);
+      else done(s,'Browser menangkap bacaan yang berbeda. Coba lagi di kartu yang sama.','retry',true);
     };
     rec.onnomatch=unclear;
-    rec.onend=unclear;
+    rec.onend=()=>{if(session===s)wait(unclear,450);};
     rec.onerror=e=>{
       if(e.error==='no-speech'){unclear();return;}
       const message=e.error==='not-allowed'||e.error==='service-not-allowed'?'Mikrofon belum diizinkan. Kei tetap bisa latihan tanpa suara.':
@@ -171,13 +179,14 @@
     if(task==='next')line++;
     sync();listen();
   });
-  retry.addEventListener('click',listen);
+  retry?.addEventListener('click',listen);
+  stop.textContent='Selesai baca';
   if(dismiss)dismiss.addEventListener('click',()=>result.close());
-  result.addEventListener('close',()=>{if(!retry.hidden)retry.focus();else if(!spin.disabled)spin.focus();});
+  result.addEventListener('close',()=>{if(retry&&!retry.hidden)retry.focus();else if(!spin.disabled)spin.focus();});
   window.addEventListener('kei:spin-read',event=>{lines=event.detail.lines;line=0;retryable=false;write(ready());sync();listen();});
   window.addEventListener('kei:reset-card',()=>{lines=[];line=0;retryable=false;if(session)done(session,ready(),'note',true);else write(ready());sync();});
   window.addEventListener('pagehide',()=>{if(session)done(session,'Mikrofon dihentikan.','note',true);});
-  stop.addEventListener('click',()=>{if(session)done(session,'Mikrofon dihentikan. Kartu ini masih bisa diulang.','problem',true);if(!retry.hidden)retry.focus();else spin.focus();});
+  stop.addEventListener('click',()=>session?.finish?.());
   function reflectMic(){
     if(!auto.checked&&session)done(session,ready(),'note',true);else{
       retryable=auto.checked&&!!lines[line];
