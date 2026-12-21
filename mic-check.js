@@ -15,6 +15,7 @@
   }
   restore(auto,prefKey.mic);restore(sound,prefKey.sound);
   const dismiss=$('mic-result-dismiss'), parentDetails=$('mic-heard'), heardText=$('mic-heard-text');
+  const dictation=$('mic-dictation'), dictationForm=$('mic-dictation-form'), dictationInput=$('mic-dictation-input');
   const Recognizer=window.SpeechRecognition || window.webkitSpeechRecognition;
   const available=window.isSecureContext && typeof Recognizer==='function';
   const name={
@@ -26,8 +27,8 @@
   const numbers=['nol','satu','dua','tiga','empat','lima','enam','tujuh','delapan','sembilan'];
   const cue={
     huruf:'Ucapkan “huruf” dulu, lalu nama huruf pada kartu.',
-    vokal:'Ucapkan vokalnya dari kiri ke kanan. Boleh diawali “vokal”.',
-    'suku-kata':'Ucapkan suku katanya. Boleh diawali “suku kata”.',
+    vokal:'Ucapkan langsung bunyi vokalnya dari kiri ke kanan.',
+    'suku-kata':'Ucapkan langsung suku kata pada kartu.',
     kata:'Ucapkan kata utuh, tanpa perlu awalan.',
     kalimat:'Baca kalimatnya utuh, pelan-pelan.',
     cerita:'Baca satu baris yang disorot.'
@@ -108,6 +109,11 @@
       parentDetails.open=false;
       heardText.textContent=parentDetails.hidden?'':heard;
     }
+    if(dictation&&dictationInput){
+      dictation.hidden=matched;
+      dictation.open=false;
+      dictationInput.value='';
+    }
     close.textContent=next?'Baca baris berikutnya':matched?'Lanjut':'Ulangi bacaan';
     if(dismiss)dismiss.hidden=matched;
     result.showModal();
@@ -125,14 +131,15 @@
   function listen(){
     if(!available||!auto.checked||!lines[line]||session)return;
     retryable=false;
+    const shortMode=mode==='vokal'||mode==='suku-kata';
     prepareAudio();
     let rec;
     try{
       rec=new Recognizer();rec.lang='id-ID';
       if('processLocally' in rec)rec.processLocally=false;
-      rec.maxAlternatives=5;rec.continuous=false;rec.interimResults=false;
+      rec.maxAlternatives=5;rec.continuous=false;rec.interimResults=shortMode;
     } catch {const message='Coba mulai lagi atau teruskan latihan tanpa suara.';retryable=true;write(message);sync();popup('problem',message);return;}
-    const s={rec,target:lines[line],timer:null,audioReady:false,finishing:false,finish:null};session=s;sync();
+    const s={rec,target:lines[line],timer:null,audioReady:false,finishing:false,finish:null,speechEnded:false,interim:''};session=s;sync();
     const longRead=mode==='cerita'||mode==='kalimat';
     const unclear=()=>done(s,s.audioReady?'Browser belum menangkap ucapan yang bisa dinilai. '+cue[mode]:'Cek izin mikrofon dan koneksi internet, lalu coba lagi.',s.audioReady?'unclear':'problem',true);
     const wait=(fn,ms)=>{window.clearTimeout(s.timer);s.timer=window.setTimeout(fn,ms);};
@@ -161,14 +168,24 @@
     rec.onsoundstart=readyToRead;
     rec.onspeechstart=()=>{
       if(session!==s||s.finishing)return;
+      s.speechEnded=false;
       readyToRead();
       wait(s.finish,longRead?22000:14000);
       write('🎙️ Sedang mendengarkan…');
     };
+    rec.onspeechend=()=>{
+      if(session!==s)return;
+      s.speechEnded=true;
+      if(shortMode&&!s.finishing&&!/\s/.test(s.target.trim()))wait(s.finish,1300);
+    };
     rec.onresult=e=>{
       if(session!==s)return;
       const alternatives=e.results[e.resultIndex];
-      if(!alternatives||!alternatives.isFinal)return;
+      if(!alternatives?.isFinal){
+        if(shortMode)s.interim=String(alternatives?.[0]?.transcript??'');
+        return;
+      }
+      s.interim='';
       // Browser confidence is not a grade. An exact alternative can be right
       // even when a different spelling is the browser's first suggestion.
       const heard=Array.from(alternatives,alt=>String(alt?.transcript??'').trim()).filter(text=>normalize(text));
@@ -177,7 +194,16 @@
       else done(s,'Bacaan yang ditangkap browser berbeda dari kartu. '+cue[mode],'retry',true,heard[0].slice(0,160));
     };
     rec.onnomatch=unclear;
-    rec.onend=()=>{if(session===s)wait(unclear,450);};
+    rec.onend=()=>{
+      if(session!==s)return;
+      wait(()=>{
+        // Only salvage a complete matching short reading after the browser's
+        // speech-end event. A mismatch or missing result is never graded here.
+        if(shortMode&&s.speechEnded&&s.interim&&matches(s.interim,s.target))
+          done(s,'✓ Cocok! Bagus, Kei.','match');
+        else unclear();
+      },450);
+    };
     rec.onerror=e=>{
       if(e.error==='no-speech'){unclear();return;}
       const message=e.error==='not-allowed'||e.error==='service-not-allowed'?'Mikrofon belum diizinkan. Kei tetap bisa latihan tanpa suara.':
@@ -197,10 +223,25 @@
     if(task==='next')line++;
     sync();listen();
   });
+  dictationForm?.addEventListener('submit',e=>{
+    e.preventDefault();
+    if(!result.open||!lines[line]||!dictationInput)return;
+    const input=dictationInput.value.trim();
+    if(!normalize(input))return;
+    prepareAudio();
+    const ok=matches(input,lines[line]);
+    result.close();
+    retryable=!ok;sync();
+    if(ok){write('✓ Cocok! Bagus, Kei.','match');chime();popup('match','');}
+    else{
+      const message='Teks dari keyboard belum cocok dengan kartu. '+cue[mode];
+      write(message,'retry');popup('retry',message,input.slice(0,160));
+    }
+  });
   retry?.addEventListener('click',listen);
   stop.textContent='Selesai baca';
   if(dismiss)dismiss.addEventListener('click',()=>result.close());
-  result.addEventListener('close',()=>{if(!result.open&&heardText)heardText.textContent='';if(retry&&!retry.hidden)retry.focus();else if(!spin.disabled)spin.focus();});
+  result.addEventListener('close',()=>{if(result.open)return;if(heardText)heardText.textContent='';if(dictationInput)dictationInput.value='';if(retry&&!retry.hidden)retry.focus();else if(!spin.disabled)spin.focus();});
   window.addEventListener('kei:spin-read',event=>{lines=event.detail.lines;line=0;retryable=false;write(ready());sync();listen();});
   window.addEventListener('kei:reset-card',()=>{lines=[];line=0;retryable=false;if(session)done(session,ready(),'note',true);else write(ready());sync();});
   window.addEventListener('pagehide',()=>{if(session)done(session,'Mikrofon dihentikan.','note',true);});
