@@ -1,4 +1,4 @@
-const CACHE='ayo-baca-kei-v13';
+const CACHE='ayo-baca-kei-v14';
 const FILES=['./','./index.html','./roket-huruf.webp','./planet-huruf.png','./planet-vokal.png','./planet-suku-kata.png','./planet-kata.png','./planet-kalimat.png','./planet-cerita.png','./roket-maskot.png','./huruf.html','./vokal.html','./suku-kata.html','./kata.html','./kalimat.html','./cerita.html','./kei.css','./kei.js','./mic-check.js','./manifest.webmanifest','./kei-icon-192.png','./kei-icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES.map(url=>new Request(url,{cache:'reload'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('ayo-baca-kei-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));

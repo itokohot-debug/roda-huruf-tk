@@ -14,7 +14,7 @@
     try{window.localStorage.setItem(key,input.checked?'1':'0');}catch{}
   }
   restore(auto,prefKey.mic);restore(sound,prefKey.sound);
-  const dismiss=$('mic-result-dismiss');
+  const dismiss=$('mic-result-dismiss'), parentDetails=$('mic-heard'), heardText=$('mic-heard-text');
   const Recognizer=window.SpeechRecognition || window.webkitSpeechRecognition;
   const available=window.isSecureContext && typeof Recognizer==='function';
   const name={
@@ -25,15 +25,15 @@
   };
   const numbers=['nol','satu','dua','tiga','empat','lima','enam','tujuh','delapan','sembilan'];
   const cue={
-    huruf:'Boleh ucapkan “huruf” lalu nama hurufnya.',
+    huruf:'Ucapkan “huruf” dulu, lalu nama huruf pada kartu.',
     vokal:'Ucapkan vokalnya dari kiri ke kanan. Boleh diawali “vokal”.',
     'suku-kata':'Ucapkan suku katanya. Boleh diawali “suku kata”.',
-    kata:'Baca kata utuh. Boleh diawali “kata”.',
+    kata:'Ucapkan kata utuh, tanpa perlu awalan.',
     kalimat:'Baca kalimatnya utuh, pelan-pelan.',
     cerita:'Baca satu baris yang disorot.'
   };
   const prefixes={
-    huruf:/^(?:ini )?huruf(?:nya)? /,
+    huruf:/^(?:(?:ini|itu) )?(?:nama )?huruf(?:nya)?(?: adalah)? /,
     vokal:/^(?:ini )?(?:bunyi )?vokal(?:nya)? /,
     'suku-kata':/^(?:ini )?suku kata(?:nya)? /,
     kata:/^(?:ini )?kata(?:nya)? /
@@ -41,16 +41,29 @@
   let lines=[], line=0, session=null, action='', audio, retryable=false;
   const write=(s,k='note')=>{status.textContent=s;status.dataset.state=k;};
   const normalize=t=>String(t??'').normalize('NFC').toLocaleLowerCase('id-ID').replace(/[^\p{L}\p{N}\s]/gu,' ').replace(/\b[0-9]\b/g,n=>numbers[n]).replace(/\s+/g,' ').trim();
+  const foldLetters=t=>t.normalize('NFD').replace(/\p{M}+/gu,'');
   function matches(text,target){
     const raw=normalize(text), need=normalize(target);
-    const said=prefixes[mode]?raw.replace(prefixes[mode],''):raw;
-    if(!said||!need)return false;
-    if(mode==='huruf')return (name[need]??[need]).includes(said);
-    if(mode==='vokal'){
-      const seq=need.split(' '), heard=said.split(' ');
-      return seq.join('')===heard.join('') || (seq.length===heard.length && seq.every((x,i)=>(name[x]??[x]).includes(heard[i])));
+    if(!raw||!need)return false;
+    if(raw===need)return true;
+    const candidates=[raw];
+    if(prefixes[mode]){
+      const contextual=raw.replace(/^(?:saya|aku) (?:sedang )?(?:membaca|baca|menyebut|lihat|melihat) /,'');
+      candidates.push(contextual,contextual.replace(prefixes[mode],''));
     }
-    return need===said || (['kata','suku-kata'].includes(mode) && need.replaceAll(' ','')===said.replaceAll(' ',''));
+    return candidates.some(said=>{
+      if(mode==='huruf'){
+        const aliases=name[need]??[need], clean=foldLetters(said);
+        const expanded=/^(?:[a-z] )+[a-z]$/.test(clean)?clean.replaceAll(' ',''):clean;
+        const collapsed=expanded.replace(/([aiueo])\1+/g,'$1');
+        return aliases.includes(expanded)||aliases.includes(collapsed);
+      }
+      if(mode==='vokal'){
+        const seq=need.split(' '), heard=foldLetters(said).split(' ');
+        return seq.join('')===heard.join('') || (seq.length===heard.length && seq.every((x,i)=>(name[x]??[x]).includes(heard[i])));
+      }
+      return need===said || (['kata','suku-kata'].includes(mode) && need.replaceAll(' ','')===said.replaceAll(' ',''));
+    });
   }
   function prepareAudio(){
     if(!sound.checked)return;
@@ -82,7 +95,7 @@
       if(active&&i===line)e.setAttribute('aria-current','true');else e.removeAttribute('aria-current');
     });
   }
-  function popup(kind, detail){
+  function popup(kind, detail, heard=''){
     if(typeof result.showModal!=='function'||result.open)return;
     const matched=kind==='match', next=matched&&line+1<lines.length;
     action=next?'next':matched?'close':'retry';
@@ -90,11 +103,16 @@
     title.textContent=matched?'Cocok!':kind==='retry'?'Belum cocok':kind==='unclear'?'Suara belum tertangkap':'Mikrofon belum siap';
     badge.textContent=matched?'★':kind==='retry'?'↻':'🎙️';
     copy.textContent=next?'Bagus, Kei! Baca baris berikutnya.':matched?'Bagus, Kei! Kamu dapat bintang.':detail;
+    if(parentDetails&&heardText){
+      parentDetails.hidden=kind!=='retry'||!heard;
+      parentDetails.open=false;
+      heardText.textContent=parentDetails.hidden?'':heard;
+    }
     close.textContent=next?'Baca baris berikutnya':matched?'Lanjut':'Ulangi bacaan';
     if(dismiss)dismiss.hidden=matched;
     result.showModal();
   }
-  function done(s,text,kind='note',abort=false){
+  function done(s,text,kind='note',abort=false,heard=''){
     if(session!==s)return;
     session=null;window.clearTimeout(s.timer);
     if(abort)try{s.rec.abort();}catch{}
@@ -102,7 +120,7 @@
     write(text,kind==='problem'?'note':kind);
     sync();
     if(kind==='match')chime();
-    if(kind!=='note')popup(kind,text);
+    if(kind!=='note')popup(kind,text,heard);
   }
   function listen(){
     if(!available||!auto.checked||!lines[line]||session)return;
@@ -153,10 +171,10 @@
       if(!alternatives||!alternatives.isFinal)return;
       // Browser confidence is not a grade. An exact alternative can be right
       // even when a different spelling is the browser's first suggestion.
-      const heard=Array.from(alternatives,alt=>normalize(alt?.transcript)).filter(Boolean);
+      const heard=Array.from(alternatives,alt=>String(alt?.transcript??'').trim()).filter(text=>normalize(text));
       if(heard.some(text=>matches(text,s.target)))done(s,'✓ Cocok! Bagus, Kei.','match',true);
       else if(!heard.length)unclear();
-      else done(s,'Browser menangkap bacaan yang berbeda. Coba lagi di kartu yang sama.','retry',true);
+      else done(s,'Bacaan yang ditangkap browser berbeda dari kartu. '+cue[mode],'retry',true,heard[0].slice(0,160));
     };
     rec.onnomatch=unclear;
     rec.onend=()=>{if(session===s)wait(unclear,450);};
@@ -182,7 +200,7 @@
   retry?.addEventListener('click',listen);
   stop.textContent='Selesai baca';
   if(dismiss)dismiss.addEventListener('click',()=>result.close());
-  result.addEventListener('close',()=>{if(retry&&!retry.hidden)retry.focus();else if(!spin.disabled)spin.focus();});
+  result.addEventListener('close',()=>{if(!result.open&&heardText)heardText.textContent='';if(retry&&!retry.hidden)retry.focus();else if(!spin.disabled)spin.focus();});
   window.addEventListener('kei:spin-read',event=>{lines=event.detail.lines;line=0;retryable=false;write(ready());sync();listen();});
   window.addEventListener('kei:reset-card',()=>{lines=[];line=0;retryable=false;if(session)done(session,ready(),'note',true);else write(ready());sync();});
   window.addEventListener('pagehide',()=>{if(session)done(session,'Mikrofon dihentikan.','note',true);});
